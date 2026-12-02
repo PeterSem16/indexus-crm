@@ -79,6 +79,8 @@ export async function executeInternalLookup(config: InternalLookupConfig, ctx: a
   dependencies: InternalLookupServices = services): Promise<ActionResult> {
   const key = internalLookupKey(ctx);
   let claimed = false;
+  // Once an email was sent or a review task created, the claim must never become retryable again.
+  let completed: { state: "sent" | "review"; values: { taskId?: string; clientRef?: string }; output: any } | null = null;
   try {
     if (internalLookupIssues(config).length) throw new Error("internal_lookup_invalid_configuration");
     const source = await dependencies.source(ctx.rule, ctx.event);
@@ -127,10 +129,11 @@ export async function executeInternalLookup(config: InternalLookupConfig, ctx: a
         priority: "medium", createdByUserId: ctx.rule.createdByUserId },
         { ...ctx, lookupReview: { title: copy.reviewTitle, description } }, runId);
       if (!result.ok || !result.output?.taskId) throw new Error("internal_lookup_review_failed");
-      await dependencies.claims.finish(key, "review", { taskId: String(result.output.taskId) });
+      completed = { state: "review", values: { taskId: String(result.output.taskId) }, output: { routedToBackOffice: true,
+        reason: decision.reason, candidateCount: candidates.length, taskId: result.output.taskId } };
+      await dependencies.claims.finish(key, "review", completed.values);
       claimed = false;
-      return { ok: true, output: { routedToBackOffice: true, reason: decision.reason,
-        candidateCount: candidates.length, taskId: result.output.taskId } };
+      return { ok: true, output: completed.output };
     }
 
     const audit = await dependencies.iscbc.loadAudit(decision.clientId);
@@ -141,7 +144,10 @@ export async function executeInternalLookup(config: InternalLookupConfig, ctx: a
     if (config.includeMailboxArchive) {
       const creator = await dependencies.creator(ctx.rule.createdByUserId);
       if (!creator) throw new Error("internal_lookup_rule_owner_inactive");
-      const selections = normalizeLookupMailboxes(config.mailboxes, (ctx.rule.trigger as any)?.analysis?.mailboxes);
+      // The action's own choice is authoritative (an empty list = receiving mailbox only).
+      // Only actions saved before the picker existed fall back to the rule's analysis mailbox filter.
+      const selections = normalizeLookupMailboxes(Array.isArray(config.mailboxes) ? config.mailboxes
+        : (ctx.rule.trigger as any)?.analysis?.mailboxes);
       const { opened, unavailable } = await dependencies.mailboxes(source, selections, creator);
       const client = audit.client || {};
       const emails = [client.pda_email, client.pda_email2, client.pda_email3].filter((value): value is string => typeof value === "string");
@@ -160,11 +166,17 @@ export async function executeInternalLookup(config: InternalLookupConfig, ctx: a
       to: receivingMailbox, marker: key,
       subject: `${LOOKUP_SUBJECT_MARK} ${copy.auditTitle}: ${decision.clientId}${name ? ` ${name}` : ""}`.slice(0, 250),
       html }, files, async () => {});
-    await dependencies.claims.finish(key, "sent", { clientRef: decision.clientId });
+    completed = { state: "sent", values: { clientRef: decision.clientId }, output: { delivered: true, clientId: decision.clientId,
+      matchedBy, deliveredTo: "receiving_mailbox", attachmentCount: files.length, archive } };
+    await dependencies.claims.finish(key, "sent", completed.values);
     claimed = false;
-    return { ok: true, output: { delivered: true, clientId: decision.clientId, matchedBy, deliveredTo: "receiving_mailbox",
-      attachmentCount: files.length, archive } };
+    return { ok: true, output: completed.output };
   } catch (error) {
+    if (completed) {
+      // The irreversible step already happened: retry bookkeeping once; otherwise the claim stays "sending" (never retried).
+      await dependencies.claims.finish(key, completed.state, completed.values).catch(() => undefined);
+      return { ok: true, output: { ...completed.output, bookkeepingWarning: true } };
+    }
     const code = error instanceof Error && /^internal_lookup_[a-z_]+$/.test(error.message) ? error.message : "internal_lookup_failed";
     // An uncertain send stays claimed as "sending" so that no duplicate email is produced by a retry.
     if (claimed && !(error instanceof DeliveryUncertain))

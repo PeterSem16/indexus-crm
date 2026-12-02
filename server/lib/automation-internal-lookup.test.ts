@@ -177,3 +177,32 @@ test("Mailbox selection is validated", () => {
   assert.ok(internalLookupIssues({ ...config, mailboxes: [{ kind: "system", userId: "u", email: "a@b.cz" }] }).length);
   assert.ok(internalLookupIssues({ ...config, mailboxes: [{ kind: "shared", userId: "u", email: "bad" }] }).length);
 });
+
+test("the action's mailbox choice is authoritative; [] means receiving mailbox only, legacy actions fall back", async () => {
+  const seen: any[] = [];
+  const mailboxes: any = async (_source: any, selections: any) => { seen.push(selections);
+    return { opened: [{ token: "token", path: "/me", label: "info@company.invalid" }], unavailable: 0 }; };
+  const ruleCtx = { ...ctx, rule: { ...ctx.rule, trigger: { analysis: { mailboxes: [{ kind: "shared", userId: "owner", email: "trigger@company.invalid" }] } } } };
+  const action = { kind: "shared", userId: "owner", email: "chosen@company.invalid" };
+  await executeInternalLookup({ ...config, mailboxes: [action] }, ruleCtx, "run", fixtures().task, fixtures({ mailboxes }).deps);
+  await executeInternalLookup({ ...config, mailboxes: [] }, ruleCtx, "run", fixtures().task, fixtures({ mailboxes }).deps);
+  await executeInternalLookup(config, ruleCtx, "run", fixtures().task, fixtures({ mailboxes }).deps);
+  assert.deepEqual(seen[0].map((item: any) => item.email), ["chosen@company.invalid"]);
+  assert.deepEqual(seen[1], []);
+  assert.deepEqual(seen[2].map((item: any) => item.email), ["trigger@company.invalid"]);
+});
+
+test("a bookkeeping failure after a successful send or task never makes the claim retryable", async () => {
+  for (const reviewPath of [false, true]) {
+    const states: string[] = [];
+    let first = true;
+    const f = fixtures({ claims: { claim: async () => ({ claimed: true }),
+      finish: async (_key: string, next: string) => { states.push(next); if (first) { first = false; throw new Error("db down"); } } } } as any,
+      reviewPath ? { contractNumber: ["11642"], email: ["999"] } : undefined);
+    const result = await executeInternalLookup(config, ctx, "run", f.task, f.deps);
+    assert.equal(result.ok, true);
+    assert.ok(!states.includes("failed"), `no failed state (${reviewPath ? "review" : "send"})`);
+    assert.equal(states.at(-1), reviewPath ? "review" : "sent");
+    assert.equal(reviewPath ? f.tasks.length : f.sends.length, 1);
+  }
+});

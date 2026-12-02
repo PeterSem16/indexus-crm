@@ -27,7 +27,7 @@ export const INTERNAL_LOOKUP_IDENTIFIER_KEYS = ["firstName", "lastName", "email"
 export type InternalLookupIdentifiers = Partial<Record<typeof INTERNAL_LOOKUP_IDENTIFIER_KEYS[number], string>>;
 
 export function defaultInternalLookupConfig(): Omit<InternalLookupConfig, "reviewTaskGroupId"> & { reviewTaskGroupId: string } {
-  return { internalLookupVersion: 1, sources: ["iscbc"], includeMailboxArchive: true, reviewTaskGroupId: "" };
+  return { internalLookupVersion: 1, sources: ["iscbc"], includeMailboxArchive: true, reviewTaskGroupId: "", mailboxes: [] };
 }
 
 export function internalLookupIssues(value: any): string[] {

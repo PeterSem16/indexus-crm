@@ -37,9 +37,8 @@ export function AutomationInternalLookupEditor({ config, onChange, taskGroups, o
   const toggle = (item: ListedMailbox, on: boolean) => {
     const entry: InternalLookupMailbox = { kind: item.kind, userId: item.userId, email: item.email };
     const rest = selected.filter(value => internalLookupMailboxKey(value) !== internalLookupMailboxKey(entry));
-    const next = on ? [...rest, entry].slice(0, MAX_INTERNAL_LOOKUP_MAILBOXES) : rest;
-    const { mailboxes: _omit, ...without } = config;
-    onChange(next.length ? { ...without, mailboxes: next } : without);
+    // Always keep an explicit list: [] means "receiving mailbox only", never "fall back to the rule's mailboxes".
+    onChange({ ...config, mailboxes: on ? [...rest, entry].slice(0, MAX_INTERNAL_LOOKUP_MAILBOXES) : rest });
   };
   const kindLabel = (kind: string) => kind === "shared" ? copy.kindShared : kind === "system" ? copy.kindSystem : copy.kindPersonal;
   return <div className="space-y-3 text-xs" data-testid="internal-lookup-editor">

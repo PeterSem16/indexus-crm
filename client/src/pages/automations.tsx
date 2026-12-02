@@ -1196,7 +1196,7 @@ export function RuleEditor({
     createAction={type => ({ type, config: type === "send_email" ? { emailActionVersion: 2, senderMode: "personal" }
       : type === "notify_user" ? { notificationActionVersion: 2 }
       : type === "forward_message" ? { forwardActionVersion: 1, destination: "back_office", mode: "attachments", selection: "invoice" }
-      : type === "internal_lookup" ? { internalLookupVersion: 1, sources: ["iscbc"], includeMailboxArchive: true, reviewTaskGroupId: "" }
+      : type === "internal_lookup" ? { internalLookupVersion: 1, sources: ["iscbc"], includeMailboxArchive: true, reviewTaskGroupId: "", mailboxes: [] }
       : type === "record_analysis" ? { recordEntryVersion: 1, targetType: "auto", lookup: "sender", mode: "history", title: getRecordEntryCopy(locale).defaultTitle, note: "{{analysis.summary}}" }
       : type === "create_task" && analysisConfig ? { analysisAttachments: "invoice" } : {} })}
     onChange={actions => {
@@ -2566,7 +2566,7 @@ function ActionEditor({
         ); })()}
         <Select value={action.type} onValueChange={(v) => onChange({ type: v, config: v === "record_analysis"
           ? { recordEntryVersion: 1, targetType: "auto", lookup: "sender", mode: "history", title: getRecordEntryCopy(locale).defaultTitle, note: "{{analysis.summary}}" }
-          : v === "forward_message" ? { forwardActionVersion: 1, destination: "back_office", mode: "attachments", selection: "invoice" } : v === "internal_lookup" ? { internalLookupVersion: 1, sources: ["iscbc"], includeMailboxArchive: true, reviewTaskGroupId: "" } : v === "send_email" ? { emailActionVersion: 2, senderMode: "personal" } : v === "notify_user" ? { notificationActionVersion: 2 } : v === "create_task" && availableVariables.some(variable => variable.value.startsWith("analysis.")) ? { analysisAttachments: "invoice" } : {} })}>
+          : v === "forward_message" ? { forwardActionVersion: 1, destination: "back_office", mode: "attachments", selection: "invoice" } : v === "internal_lookup" ? { internalLookupVersion: 1, sources: ["iscbc"], includeMailboxArchive: true, reviewTaskGroupId: "", mailboxes: [] } : v === "send_email" ? { emailActionVersion: 2, senderMode: "personal" } : v === "notify_user" ? { notificationActionVersion: 2 } : v === "create_task" && availableVariables.some(variable => variable.value.startsWith("analysis.")) ? { analysisAttachments: "invoice" } : {} })}>
           <SelectTrigger aria-label={t.automationServices.conditionEditor.action}
             className="h-9 w-56 max-w-full min-w-0 text-xs [&>span]:truncate" data-testid={`select-action-type-${index}`}>
             <SelectValue />
