@@ -6,6 +6,7 @@ import { useI18n } from "@/i18n";
 import { getQueryFn } from "@/lib/queryClient";
 import { getRecordEntryCopy } from "@/i18n/automation-record-entry-copy";
 import { getForwardCopy } from "@/i18n/automation-forward-copy";
+import { getInternalLookupCopy } from "@/i18n/automation-internal-lookup-copy";
 import { runDayKey, runDurationMs, runStatistics, type OverviewCatalog,
   type OverviewRule, type OverviewRun } from "@/lib/automation-overview-model";
 import "./automation-overview.css";
@@ -61,6 +62,7 @@ export function AutomationRunHistory({ rules, catalog, ruleId, compact, onBack, 
     || catalog?.modules.find(option => option.value === value)?.label || value;
   const actionLabel = (value: string) => value === "record_analysis" ? getRecordEntryCopy(locale).actionLabel
     : value === "forward_message" ? getForwardCopy(locale).heading
+    : value === "internal_lookup" ? getInternalLookupCopy(locale).heading
       : (t.automationServices.names as Record<string, string>)[value]
         || catalog?.actionTypes.find(option => option.value === value)?.label || value;
   const date = (value: string, options: Intl.DateTimeFormatOptions) => {

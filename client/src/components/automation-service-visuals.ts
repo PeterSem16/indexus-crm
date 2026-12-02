@@ -1,7 +1,7 @@
 import {
   Bell, ClipboardList, Mail, MessageSquare, Webhook, Wrench, Sparkles, Paperclip, Activity,
   UserRoundCheck, Tag, PhoneIncoming, PhoneOutgoing, PhoneMissed,
-  PhoneCall, Clock3, AlertTriangle, type LucideIcon,
+  PhoneCall, Clock3, AlertTriangle, DatabaseZap, type LucideIcon,
 } from "lucide-react";
 
 type Visual = { icon: LucideIcon; accent: string; tile: string; border: string };
@@ -21,6 +21,7 @@ export const serviceVisuals: Record<string, Visual> = {
   send_sms: { icon: MessageSquare, ...cyan },
   webhook: { icon: Webhook, ...rose },
   update_entity: { icon: Wrench, ...violet },
+  internal_lookup: { icon: DatabaseZap, ...cyan },
   assign_user: { icon: UserRoundCheck, ...blue },
   add_tag: { icon: Tag, ...violet },
   remove_tag: { icon: Tag, ...rose },

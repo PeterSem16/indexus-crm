@@ -612,6 +612,10 @@ export function registerAutomationRoutes(app: Express) {
           targetType: "auto|customer|clinic|hospital|collaborator", lookup: "sender|recipient|configured",
           mode: "history|invoice", title: "string (template)", note: "string (template)",
         }, availableIn: ["communication"] },
+        { value: "internal_lookup", label: "Internal systems lookup", configSchema: {
+          sources: "iscbc (callcenter_mysql not connected yet)", includeMailboxArchive: "boolean",
+          reviewTaskGroupId: "selected Back Office group for unclear requests",
+        }, availableIn: ["communication"] },
         { value: "forward_message", label: "Forward email / SMS", configSchema: {
           destination: "email|user|back_office", mode: "whole|attachments", selection: "invoice|all",
           to: "explicit email addresses", userId: "selected user", taskGroupId: "selected Back Office group",

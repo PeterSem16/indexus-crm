@@ -8,7 +8,7 @@ import {
 test("catalogue includes all executable action types with explicit risk", () => {
   assert.deepEqual(
     Object.keys(AUTOMATION_ACTION_POLICY).sort(),
-    ["create_task", "notify_user", "send_email", "send_sms", "webhook", "update_entity", "assign_user", "add_tag", "remove_tag", "forward_message", "record_analysis"].sort(),
+    ["create_task", "notify_user", "send_email", "send_sms", "webhook", "update_entity", "assign_user", "add_tag", "remove_tag", "forward_message", "internal_lookup", "record_analysis"].sort(),
   );
   assert.equal(AUTOMATION_ACTION_POLICY.send_sms.risk, "external_message");
   assert.equal(AUTOMATION_ACTION_POLICY.update_entity.aiDraftEligible, false);

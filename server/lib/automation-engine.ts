@@ -52,6 +52,7 @@ import { taskOwnersForTarget } from "./automation-recipient-policy";
 import { taskActionContent, taskActionDeadline, validTaskActionRecipients } from "@shared/automation-task-action";
 import { planTaskActionRecipients, type TaskCreationAssignment } from "./automation-task-plan";
 import type { AUTOMATION_ACTION_POLICY } from "./automation-action-policy";
+import { executeInternalLookup } from "./automation-internal-lookup";
 import { sendEmail as sendEmailViaProvider } from "../email";
 import { storage } from "../storage";
 import { executeUpdateRecord } from "./automation-update-record";
@@ -1074,6 +1075,7 @@ const ACTION_HANDLERS: Record<keyof typeof AUTOMATION_ACTION_POLICY, (cfg: any, 
   record_analysis: (config, ctx, runId) => executeRecordEntry(config, ctx, undefined,
     (taskConfig, taskCtx) => actionCreateTask(taskConfig, taskCtx, runId)),
   forward_message: (config, ctx, runId) => deliverForwardCommunication(config, ctx, runId, ACTION_HANDLERS.create_task),
+  internal_lookup: (config, ctx, runId) => executeInternalLookup(config, ctx, runId, ACTION_HANDLERS.create_task),
   create_task: actionCreateTask,
   notify_user: actionNotifyUser,
   send_email: actionSendEmail,

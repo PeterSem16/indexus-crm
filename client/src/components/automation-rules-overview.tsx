@@ -8,6 +8,7 @@ import { getFlowchartCopy } from "@/i18n/automation-flowchart-copy";
 import { getFlowExtraLabels } from "@/i18n/automation-flow-labels";
 import { getRecordEntryCopy } from "@/i18n/automation-record-entry-copy";
 import { getForwardCopy } from "@/i18n/automation-forward-copy";
+import { getInternalLookupCopy } from "@/i18n/automation-internal-lookup-copy";
 import { getUnifiedAutomationCopy } from "@/lib/automation-unified-copy";
 import { getLeadSearchCopy, leadSearchEventLabel } from "@shared/automation-lead-search";
 import { matchesRuleState, ruleCountries, ruleHasErrors, ruleNeedsReview,
@@ -42,6 +43,7 @@ export function AutomationRulesOverview(props: Props) {
     || props.catalog?.eventTypes.find(option => option.value === key)?.label || key;
   const actionLabel = (key: string) => key === "record_analysis" ? getRecordEntryCopy(locale).actionLabel
     : key === "forward_message" ? getForwardCopy(locale).heading
+    : key === "internal_lookup" ? getInternalLookupCopy(locale).heading
       : (t.automationServices.names as Record<string, string>)[key]
         || props.catalog?.actionTypes.find(option => option.value === key)?.label || key;
   const campaignNames = (rule: OverviewRule) => (Array.isArray(rule.trigger?.leadCampaignIds) ? rule.trigger.leadCampaignIds : [])

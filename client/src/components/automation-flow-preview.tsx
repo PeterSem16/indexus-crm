@@ -9,6 +9,7 @@ import { getConditionChoiceCopy } from "@/i18n/automation-condition-choice-copy"
 import { communicationVariableLabels } from "@/i18n/automation-communication-variable-copy";
 import { contentSignalLabels } from "@/i18n/automation-content-signal-copy";
 import { getForwardCopy } from "@/i18n/automation-forward-copy";
+import { getInternalLookupCopy } from "@/i18n/automation-internal-lookup-copy";
 import { AutomationRuleFlowchart } from "./automation-rule-flowchart";
 import { AutomationFlowFullscreen } from "./automation-flow-fullscreen";
 import { getAutomationFlowFullscreenCopy } from "@/i18n/automation-flow-fullscreen-copy";
@@ -65,6 +66,7 @@ export function AutomationFlowPreview({ rule, catalog, users = [], taskGroups = 
       catalog.operators?.find(item => item.value === key)?.label || key,
     event: eventLabel,
     action: key => key === "record_analysis" ? getRecordEntryCopy(locale).actionLabel : key === "forward_message" ? getForwardCopy(locale).heading
+      : key === "internal_lookup" ? getInternalLookupCopy(locale).heading
       : (t.automationServices.names as Record<string, string>)[key] || catalog.actionTypes.find(item => item.value === key)?.label || key,
     value: (value, key) => {
       const text = String(value);

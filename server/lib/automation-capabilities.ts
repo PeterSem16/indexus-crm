@@ -47,9 +47,11 @@ import { ANALYSIS_FIELDS, analysisConfigIssues, METRIC_TYPES, METRIC_FREQUENCIES
 import { recordEntryIssues } from "../../shared/automation-record-entry";
 import { COMMUNICATION_CHOICE_VALUES } from "../../shared/automation-condition-catalog";
 import { forwardActionIssues } from "../../shared/automation-forward-action";
+import { internalLookupIssues } from "../../shared/automation-internal-lookup";
 
 export const ACTION_TARGETS: Record<string, string[] | null> = {
   forward_message: ["communication"],
+  internal_lookup: ["communication"],
   record_analysis: ["communication"],
   create_task: null,
   notify_user: null,
@@ -65,6 +67,7 @@ export const ACTION_TARGETS: Record<string, string[] | null> = {
 /** Service descriptions are tied to existing handlers, not promises of new integrations. */
 export const AUTOMATION_SERVICE_DETAILS: Record<string, { purpose: string; needs: string[] }> = {
   forward_message: { purpose: "Forward an authorized email/SMS or original invoice attachments to an email recipient, user or Back Office", needs: ["destination", "mode", "selection", "explicit recipient"] },
+  internal_lookup: { purpose: "Read a client audit from internal systems (ISCBC, read-only) for an analyzed client-data request and send it only to the receiving internal mailbox; unclear matches go to Back Office", needs: ["sources", "includeMailboxArchive", "reviewTaskGroupId"] },
   record_analysis: { purpose: "Match a unique authorized record by exact email/phone and record findings or original invoices in its history/documents", needs: ["targetType", "lookup", "mode", "title"] },
   create_task: { purpose: "Create a task for a user, department, task group or role", needs: ["title", "assignedUserId, assignedDepartmentId, taskGroupId or targetRole"] },
   notify_user: { purpose: "Notify a user, task group or role in the application", needs: ["userId, userIds, taskGroupId or targetRole", "title"] },
@@ -626,6 +629,12 @@ export function validateRuleCapabilities(rule: {
       if (a.config?.mode === "attachments" && a.config?.selection === "invoice" &&
           (!record(trigger) || !record(trigger.analysis) || !trigger.analysis.analyzeAttachments))
         fail(`${path}.config.selection`, "Invoice forwarding requires attachment content analysis");
+    }
+    if (a?.type === "internal_lookup") {
+      for (const issue of internalLookupIssues(a.config)) fail(`${path}.config`, issue);
+      if (rule.module !== "communication" || !record(trigger) || trigger.type !== "event" || !record(trigger.analysis) ||
+          !trigger.analysis.channels?.includes("email"))
+        fail(`${path}.type`, "Internal lookup requires an analyzed email source");
     }
     if (targets === undefined) return fail(`${path}.type`, "Action has no executable handler");
     const updateV2 = a?.type === "update_entity" && a?.config?.updateRecordVersion === 2;

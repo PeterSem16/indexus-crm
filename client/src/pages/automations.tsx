@@ -9,6 +9,9 @@ import { communicationVariableLabels } from "@/i18n/automation-communication-var
 import { getNoMatchCopy } from "@/i18n/automation-no-match-copy";
 import { contentSignalLabels } from "@/i18n/automation-content-signal-copy";
 import { getForwardCopy } from "@/i18n/automation-forward-copy";
+import { getInternalLookupCopy } from "@/i18n/automation-internal-lookup-copy";
+import { AutomationInternalLookupEditor } from "@/components/automation-internal-lookup-editor";
+import { internalLookupIssues } from "@shared/automation-internal-lookup";
 import { AutomationForwardActionEditor } from "@/components/automation-forward-action-editor";
 import { AutomationRecordEntryEditor } from "@/components/automation-record-entry-editor";
 import { AutomationConditionReferencePicker } from "@/components/automation-condition-reference-picker";
@@ -1150,6 +1153,8 @@ export function RuleEditor({
     return automationExecutableActions(candidate).some((action) => {
       if (action.type === "forward_message")
         return forwardActionIssues(action.config).length > 0;
+      if (action.type === "internal_lookup")
+        return internalLookupIssues(action.config).length > 0;
       if (action.type === "assign_user")
         return action.config?.assignOwnerVersion !== 2 || assignOwnerIssues(action.config, candidate.module).length > 0;
       if (["add_tag", "remove_tag"].includes(action.type))
@@ -1163,9 +1168,9 @@ export function RuleEditor({
     });
   };
   const hasInvalidEmailDraft = automationExecutableActions(draft).some((action, index) =>
-    ["send_email", "send_sms", "forward_message", "update_entity", "add_tag", "remove_tag", "assign_user"].includes(action.type) && emailDraftInvalidByAction[index]);
+    ["send_email", "send_sms", "forward_message", "internal_lookup", "update_entity", "add_tag", "remove_tag", "assign_user"].includes(action.type) && emailDraftInvalidByAction[index]);
   const emailActionsInvalid = emailActionInvalid(draft) || hasInvalidEmailDraft;
-  const actionNeedsDone = editingAction !== null && editingAction !== "forward_message";
+  const actionNeedsDone = editingAction !== null && !["forward_message", "internal_lookup"].includes(editingAction);
   const recordEmailDraftValidity = (index: number, invalid: boolean) =>
     setEmailDraftInvalidByAction(current => current[index] === invalid ? current : { ...current, [index]: invalid });
 
@@ -1185,11 +1190,13 @@ export function RuleEditor({
   const actionList = (branch: "then" | "else") => <AutomationBlockActions
     actions={branch === "then" ? draft.actions : elseActions}
     options={actionsForModule.map(option => ({ value: option.value,
-      label: (t.automationServices.names as Record<string, string>)[option.value] || option.label }))}
+      label: option.value === "internal_lookup" ? getInternalLookupCopy(locale).heading
+        : (t.automationServices.names as Record<string, string>)[option.value] || option.label }))}
     onEditingChange={setEditingAction}
     createAction={type => ({ type, config: type === "send_email" ? { emailActionVersion: 2, senderMode: "personal" }
       : type === "notify_user" ? { notificationActionVersion: 2 }
       : type === "forward_message" ? { forwardActionVersion: 1, destination: "back_office", mode: "attachments", selection: "invoice" }
+      : type === "internal_lookup" ? { internalLookupVersion: 1, sources: ["iscbc"], includeMailboxArchive: true, reviewTaskGroupId: "" }
       : type === "record_analysis" ? { recordEntryVersion: 1, targetType: "auto", lookup: "sender", mode: "history", title: getRecordEntryCopy(locale).defaultTitle, note: "{{analysis.summary}}" }
       : type === "create_task" && analysisConfig ? { analysisAttachments: "invoice" } : {} })}
     onChange={actions => {
@@ -2559,7 +2566,7 @@ function ActionEditor({
         ); })()}
         <Select value={action.type} onValueChange={(v) => onChange({ type: v, config: v === "record_analysis"
           ? { recordEntryVersion: 1, targetType: "auto", lookup: "sender", mode: "history", title: getRecordEntryCopy(locale).defaultTitle, note: "{{analysis.summary}}" }
-          : v === "forward_message" ? { forwardActionVersion: 1, destination: "back_office", mode: "attachments", selection: "invoice" } : v === "send_email" ? { emailActionVersion: 2, senderMode: "personal" } : v === "notify_user" ? { notificationActionVersion: 2 } : v === "create_task" && availableVariables.some(variable => variable.value.startsWith("analysis.")) ? { analysisAttachments: "invoice" } : {} })}>
+          : v === "forward_message" ? { forwardActionVersion: 1, destination: "back_office", mode: "attachments", selection: "invoice" } : v === "internal_lookup" ? { internalLookupVersion: 1, sources: ["iscbc"], includeMailboxArchive: true, reviewTaskGroupId: "" } : v === "send_email" ? { emailActionVersion: 2, senderMode: "personal" } : v === "notify_user" ? { notificationActionVersion: 2 } : v === "create_task" && availableVariables.some(variable => variable.value.startsWith("analysis.")) ? { analysisAttachments: "invoice" } : {} })}>
           <SelectTrigger aria-label={t.automationServices.conditionEditor.action}
             className="h-9 w-56 max-w-full min-w-0 text-xs [&>span]:truncate" data-testid={`select-action-type-${index}`}>
             <SelectValue />
@@ -2574,7 +2581,7 @@ function ActionEditor({
                     </span>
                   ); })()}
                   <span className="whitespace-normal leading-5">
-                    {a.value === "record_analysis" ? getRecordEntryCopy(locale).actionLabel : a.value === "forward_message" ? getForwardCopy(locale).heading : a.value === "send_sms" ? getSmsActionCopy(locale).heading : t.automationServices.names[a.value as keyof typeof t.automationServices.names] || a.label}
+                    {a.value === "record_analysis" ? getRecordEntryCopy(locale).actionLabel : a.value === "forward_message" ? getForwardCopy(locale).heading : a.value === "internal_lookup" ? getInternalLookupCopy(locale).heading : a.value === "send_sms" ? getSmsActionCopy(locale).heading : t.automationServices.names[a.value as keyof typeof t.automationServices.names] || a.label}
                   </span>
                 </span>
               </SelectItem>
@@ -2656,6 +2663,9 @@ function ActionEditor({
       )}
 
       {action.type === "forward_message" && <AutomationForwardActionEditor config={action.config || {}} users={users}
+        taskGroups={taskGroups} onChange={config => onChange({ ...action, config })}
+        onDraftValidityChange={onEmailDraftValidityChange} />}
+      {action.type === "internal_lookup" && <AutomationInternalLookupEditor config={action.config || {}}
         taskGroups={taskGroups} onChange={config => onChange({ ...action, config })}
         onDraftValidityChange={onEmailDraftValidityChange} />}
       {action.type === "record_analysis" && <AutomationRecordEntryEditor value={action.config as any}
