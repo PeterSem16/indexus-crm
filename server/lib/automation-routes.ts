@@ -37,6 +37,7 @@ import { automationPhoneArtworkFor } from "./automation-phone-artwork";
 import { isAutomationStateArtwork } from "../../shared/automation-email-decoration";
 import { registerUpdateRecordRoutes, updateRecordOwner, validateSavedUpdateRecord } from "./automation-update-record";
 import { registerRecordTagRoutes, validateSavedTagAction } from "./automation-record-tags";
+import { registerInternalLookupRoutes } from "./automation-internal-lookup-routes";
 import { registerAssignOwnerRoutes, validateSavedAssignOwner } from "./automation-assign-owner";
 import { registerRecordEntryRoutes } from "./automation-record-entry";
 import { registerConditionOptionsRoute } from "./automation-condition-options";
@@ -124,6 +125,7 @@ export function registerAutomationRoutes(app: Express) {
   registerRecordEntryRoutes(app, requireAuth, requireAutomationDesigner);
   registerConditionOptionsRoute(app, requireAutomationDesigner);
   registerRecordTagRoutes(app, requireAutomationDesigner, requireAuth);
+  registerInternalLookupRoutes(app, requireAutomationAdmin);
   // Static, non-personal artwork only; this allow-list cannot serve uploads.
   app.get("/api/automation/email-artwork/:name", (req, res) => {
     if (/^human-(task|call|deadline)$/.test(req.params.name) || isAutomationStateArtwork(req.params.name)) {
@@ -615,6 +617,7 @@ export function registerAutomationRoutes(app: Express) {
         { value: "internal_lookup", label: "Internal systems lookup", configSchema: {
           sources: "iscbc (callcenter_mysql not connected yet)", includeMailboxArchive: "boolean",
           reviewTaskGroupId: "selected Back Office group for unclear requests",
+          mailboxes: "optional extra personal/shared/system mailboxes searched for the ZIP (receiving mailbox always searched)",
         }, availableIn: ["communication"] },
         { value: "forward_message", label: "Forward email / SMS", configSchema: {
           destination: "email|user|back_office", mode: "whole|attachments", selection: "invoice|all",

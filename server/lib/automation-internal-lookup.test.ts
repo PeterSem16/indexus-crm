@@ -150,3 +150,30 @@ test("Graph delivery: draft with loop header, large file via upload session, dis
   /send_rejected/);
   assert.ok(rejected.some(entry => entry.startsWith("DELETE")));
 });
+
+test("Selected mailboxes: shared only while still connected to its owner, never someone else's without admin", async () => {
+  const { openSelectedMailboxes, normalizeLookupMailboxes } = await import("./iscbc/internal-lookup-mail");
+  const source: any = { mailboxToken: "recv", mailboxEmail: "info@company.invalid" };
+  const deps: any = {
+    prepare: async (probe: any) => { probe.mailboxToken = `tok-${probe.ownerUserId}`; probe.mailboxEmail = probe.systemMailboxCountry ? probe.mailboxEmail : `${probe.ownerUserId}@company.invalid`; },
+    sharedOf: async (userId: string) => userId === "owner" ? [{ email: "Klienti@Company.invalid", isActive: true }, { email: "old@company.invalid", isActive: false }] : [],
+  };
+  const selections = normalizeLookupMailboxes([
+    { kind: "shared", userId: "owner", email: "klienti@company.invalid" },
+    { kind: "shared", userId: "owner", email: "old@company.invalid" },
+    { kind: "shared", userId: "other", email: "x@company.invalid" },
+    { kind: "system", userId: "system:SK", email: "sk@company.invalid" },
+  ]);
+  const result = await openSelectedMailboxes(source, selections, { id: "owner", role: "manager" }, deps);
+  assert.deepEqual(result.opened.map(item => item.path), ["/me", "/users/klienti%40company.invalid"]);
+  assert.equal(result.opened[1].token, "tok-owner");
+  assert.equal(result.unavailable, 3);
+  const asAdmin = await openSelectedMailboxes(source, selections, { id: "owner", role: "admin" }, deps);
+  assert.ok(asAdmin.opened.some(item => item.path === "/users/sk%40company.invalid"));
+});
+
+test("Mailbox selection is validated", () => {
+  assert.deepEqual(internalLookupIssues({ ...config, mailboxes: [{ kind: "shared", userId: "u", email: "a@b.cz" }] }), []);
+  assert.ok(internalLookupIssues({ ...config, mailboxes: [{ kind: "system", userId: "u", email: "a@b.cz" }] }).length);
+  assert.ok(internalLookupIssues({ ...config, mailboxes: [{ kind: "shared", userId: "u", email: "bad" }] }).length);
+});

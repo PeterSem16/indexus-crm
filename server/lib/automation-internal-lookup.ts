@@ -10,7 +10,7 @@ import { forwardedMessageContent } from "./automation-forward-content";
 import { iscbcSource, type InternalAuditSource } from "./iscbc/iscbc-source";
 import { extractLookupRequest } from "./iscbc/internal-lookup-extract";
 import { renderAuditHtml, renderReviewDescription } from "./iscbc/internal-lookup-render";
-import { LOOKUP_HEADER, LOOKUP_SUBJECT_MARK, buildMailboxArchive, openSelectedMailboxes, searchTerms, sendInternalDelivery,
+import { LOOKUP_HEADER, LOOKUP_SUBJECT_MARK, buildMailboxArchive, normalizeLookupMailboxes, openSelectedMailboxes, searchTerms, sendInternalDelivery,
   DeliveryUncertain, type DeliveryFile } from "./iscbc/internal-lookup-mail";
 import { getInternalLookupCopy } from "../../client/src/i18n/automation-internal-lookup-copy";
 
@@ -141,7 +141,7 @@ export async function executeInternalLookup(config: InternalLookupConfig, ctx: a
     if (config.includeMailboxArchive) {
       const creator = await dependencies.creator(ctx.rule.createdByUserId);
       if (!creator) throw new Error("internal_lookup_rule_owner_inactive");
-      const selections = (ctx.rule.trigger as any)?.analysis?.mailboxes;
+      const selections = normalizeLookupMailboxes(config.mailboxes, (ctx.rule.trigger as any)?.analysis?.mailboxes);
       const { opened, unavailable } = await dependencies.mailboxes(source, selections, creator);
       const client = audit.client || {};
       const emails = [client.pda_email, client.pda_email2, client.pda_email3].filter((value): value is string => typeof value === "string");

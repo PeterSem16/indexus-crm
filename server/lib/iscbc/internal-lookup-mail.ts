@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EmlZipWriter, safeEmlName } from "../omni-eml-zip";
 import { prepareSourceMailbox, type AnalysisSource } from "../automation-analysis-source";
-import type { AnalysisMailboxSelection } from "../../../shared/automation-analysis";
+import { storage } from "../../storage";
+import { internalLookupMailboxKey, type InternalLookupMailbox } from "../../../shared/automation-internal-lookup";
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 export const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024;
@@ -26,29 +27,56 @@ export function lookupMailboxPath(source: AnalysisSource) {
 export type OpenedMailbox = { token: string; path: string; label: string };
 type Fetcher = typeof fetch;
 
-/** Opens each explicitly selected mailbox with the same ownership/connection policy as the analysis source. */
-export async function openSelectedMailboxes(source: AnalysisSource, selections: AnalysisMailboxSelection[] | undefined,
-  ruleCreator: { id: string; role: string }) {
+type OpenDeps = { prepare: typeof prepareSourceMailbox; sharedOf: (userId: string) => Promise<{ email: string; isActive: boolean }[]> };
+const openDeps: OpenDeps = { prepare: prepareSourceMailbox,
+  sharedOf: async userId => (await storage.getUserMs365SharedMailboxes(userId)).map(item => ({ email: item.email, isActive: item.isActive })) };
+
+/** Accepts the action's own selection and older rule-level selections; unknown shapes are ignored. */
+export function normalizeLookupMailboxes(...lists: unknown[]): InternalLookupMailbox[] {
+  const result: InternalLookupMailbox[] = [];
+  const keys = new Set<string>();
+  for (const list of lists) for (const raw of Array.isArray(list) ? list : []) {
+    const item = raw as any;
+    if (!item || !["personal", "shared", "system"].includes(item.kind) || typeof item.userId !== "string") continue;
+    const email = typeof item.email === "string" ? item.email.trim().toLowerCase() : "";
+    if (item.kind !== "personal" && !email) continue;
+    const entry: InternalLookupMailbox = { kind: item.kind, userId: item.userId, email };
+    const key = internalLookupMailboxKey(entry);
+    if (!keys.has(key)) { keys.add(key); result.push(entry); }
+  }
+  return result;
+}
+
+/**
+ * Opens the receiving mailbox plus each explicitly selected mailbox. Selection is never a permission grant:
+ * personal/shared mailboxes must belong to the rule creator (or the creator is an admin); system mailboxes need an admin.
+ * A shared mailbox is opened only while it is still actively connected to its owner, and is read via /users/{shared}.
+ */
+export async function openSelectedMailboxes(source: AnalysisSource, selections: InternalLookupMailbox[] | undefined,
+  ruleCreator: { id: string; role: string }, deps: OpenDeps = openDeps) {
   const opened: OpenedMailbox[] = [];
   let unavailable = 0;
-  // The receiving mailbox is always searched; additional mailboxes only when explicitly selected.
+  const has = (path: string, label: string) => opened.some(item => item.path === path && item.label.toLowerCase() === label.toLowerCase());
   if (source.mailboxToken) opened.push({ token: source.mailboxToken, path: lookupMailboxPath(source), label: source.mailboxEmail || "" });
   const admin = ["admin", "superadmin", "owner"].includes(ruleCreator.role);
   for (const selection of selections || []) {
-    if (selection.kind === "system") continue; // system mailboxes are only used as the receiving source itself
-    const email = selection.kind === "shared" ? selection.email.trim().toLowerCase() : undefined;
-    if (opened.some(item => email ? item.label.toLowerCase() === email : false)) continue;
-    // Selecting a mailbox is never a permission grant: same rule as the analysis source.
-    if (selection.userId !== ruleCreator.id && !admin) { unavailable++; continue; }
+    const system = /^system:([A-Z]{2})$/.exec(selection.userId);
+    if (selection.kind === "system" ? !admin || !system : selection.userId !== ruleCreator.id && !admin) { unavailable++; continue; }
     const probe: AnalysisSource = { channel: "email", ownerUserId: selection.userId, text: "", communication: {} as any,
-      message: { externalId: "lookup" } as any, ...(email ? { mailboxEmail: email, mailboxKind: "shared" as const } : {}) };
+      message: { externalId: "lookup" } as any, ...(system ? { systemMailboxCountry: system[1], mailboxEmail: selection.email } : {}) };
     try {
-      await prepareSourceMailbox(probe);
-      // Never substitute another mailbox for an explicitly selected shared one.
-      if (email && probe.mailboxEmail?.trim().toLowerCase() !== email) { unavailable++; continue; }
-      const path = lookupMailboxPath(probe);
-      if (opened.some(item => item.path === path && item.label.toLowerCase() === (probe.mailboxEmail || "").toLowerCase())) continue;
-      opened.push({ token: probe.mailboxToken!, path, label: probe.mailboxEmail || "" });
+      await deps.prepare(probe);
+      if (!probe.mailboxToken || !probe.mailboxEmail) { unavailable++; continue; }
+      let path = "/me", label = probe.mailboxEmail.trim().toLowerCase();
+      if (selection.kind === "system") path = `/users/${encodeURIComponent(label)}`;
+      else if (selection.kind === "shared") {
+        const shared = (await deps.sharedOf(selection.userId)).some(item => item.isActive && item.email.trim().toLowerCase() === selection.email);
+        if (!shared) { unavailable++; continue; }
+        label = selection.email;
+        path = `/users/${encodeURIComponent(label)}`;
+      } else if (selection.email && selection.email !== label) { unavailable++; continue; } // the user's mailbox changed
+      if (has(path, label) || (path === "/me" && opened.some(item => item.label.toLowerCase() === label))) continue;
+      opened.push({ token: probe.mailboxToken, path, label });
     } catch { unavailable++; }
   }
   return { opened, unavailable };

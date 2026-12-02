@@ -15,7 +15,13 @@ export type InternalLookupConfig = {
   includeMailboxArchive: boolean;
   /** Back Office group that receives ambiguous / unmatched requests. Nothing is sent in that case. */
   reviewTaskGroupId: string;
+  /** Extra mailboxes searched for the ZIP (the receiving mailbox is always searched). Selection never grants access. */
+  mailboxes?: InternalLookupMailbox[];
 };
+export type InternalLookupMailbox = { kind: "personal" | "shared" | "system"; userId: string; email: string };
+export const MAX_INTERNAL_LOOKUP_MAILBOXES = 30;
+const EMAIL_PATTERN = /^[^\s@"]+@[^\s@"]+\.[^\s@"]+$/;
+export const internalLookupMailboxKey = (item: InternalLookupMailbox) => `${item.kind}:${item.userId}:${item.email.toLowerCase()}`;
 
 export const INTERNAL_LOOKUP_IDENTIFIER_KEYS = ["firstName", "lastName", "email", "contractNumber", "clientId", "collectionNumber"] as const;
 export type InternalLookupIdentifiers = Partial<Record<typeof INTERNAL_LOOKUP_IDENTIFIER_KEYS[number], string>>;
@@ -36,7 +42,15 @@ export function internalLookupIssues(value: any): string[] {
   if (typeof value.includeMailboxArchive !== "boolean") issues.push("Mailbox archive option must be a boolean");
   if (typeof value.reviewTaskGroupId !== "string" || !value.reviewTaskGroupId.trim() || /[{}\r\n]/.test(value.reviewTaskGroupId))
     issues.push("Choose a Back Office group for ambiguous requests");
-  const allowed = new Set(["internalLookupVersion", "sources", "includeMailboxArchive", "reviewTaskGroupId"]);
+  if (value.mailboxes !== undefined && (!Array.isArray(value.mailboxes) || value.mailboxes.length > MAX_INTERNAL_LOOKUP_MAILBOXES ||
+      value.mailboxes.some((item: any) => !item || typeof item !== "object" || !["personal", "shared", "system"].includes(item.kind) ||
+        typeof item.userId !== "string" || !item.userId.trim() || item.userId.length > 80 ||
+        (item.kind === "system") !== /^system:[A-Z]{2}$/.test(item.userId) ||
+        typeof item.email !== "string" || item.email.length > 254 || !EMAIL_PATTERN.test(item.email) ||
+        Object.keys(item).some(key => !["kind", "userId", "email"].includes(key))) ||
+      new Set(value.mailboxes.map((item: InternalLookupMailbox) => internalLookupMailboxKey(item))).size !== value.mailboxes.length))
+    issues.push("Invalid mailbox selection");
+  const allowed = new Set(["internalLookupVersion", "sources", "includeMailboxArchive", "reviewTaskGroupId", "mailboxes"]);
   if (Object.keys(value).some(key => !allowed.has(key))) issues.push("Unsupported internal lookup field");
   return issues;
 }
