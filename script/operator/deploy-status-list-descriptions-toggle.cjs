@@ -16,6 +16,14 @@ const EXPECTED_HASHES = {
   "client/src/components/campaign-status-list-builder.tsx": "ee37dd2212139320caef7b8bd7d98468b8a6440ee6767c558959bee8037ca857",
   "client/src/i18n/translations.ts": "467ae59d577308308f18d53a67db240b633373c149f1b7361522f3b9276eba1a",
 };
+const EXPECTED_AFTER_HASHES = {
+  "client/src/pages/campaign-detail.tsx": "1b83857f1f5c7e70990ba99f8d8fbb6bd043934bec591f9c36b6caeea264158f",
+  "client/src/pages/agent-workspace.tsx": "6241312bbfd103cf871e5e23fd53a120a958f5d467f8e6ab46b85abfa80b817b",
+  "client/src/components/mobile-agent-workspace.tsx": "7a083a941df0cc0d55efcacf512c188a6b9689cf79010db8b1e62a3aa58064ce",
+  "client/src/components/status-list-agent-preview.tsx": "2631e480760fccef9412331b1bb57dd08f32500e49c9a7d169cbe1c981c9996d",
+  "client/src/components/campaign-status-list-builder.tsx": "06a9a10f58c2b0b48f01daa8e79f883a439c650a169fdce773fe9b0a425f7d60",
+  "client/src/i18n/translations.ts": "4520085adb8b97e8f6334f2cadf7de998ba9862ba1b215e82485c5dd7176a5e9",
+};
 const EXPECTED_RUNTIME_HASHES = {
   "dist/public/index.html": "1f7937df2823a62ed6e0c3274bcfae625a57260b3b2908b3a41eacde5424af0b",
   "dist/index.cjs": "126bcd8106834c5da7bcb59678792ac9ca77904c4a7b9fbbb95590e21d85280e",
@@ -507,11 +515,12 @@ function rollbackFromBackup(rootDir, backupDir) {
   return { ok: true, rolledBack: true, backupDir };
 }
 
-async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, skipPinCheck = false } = {}) {
+async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, skipPinCheck = false, completeBuild = false } = {}) {
   const result = {
     ok: false,
     deployed: false,
     dryRun,
+    completeBuild,
     phase: "init",
     startedAt: new Date().toISOString(),
   };
@@ -524,7 +533,8 @@ async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, ski
         encoding: "utf8",
       }).trim();
       if (head !== EXPECTED_HEAD) throw new Error(`HEAD mismatch: got ${head}, expected ${EXPECTED_HEAD}`);
-      for (const [rel, want] of Object.entries(EXPECTED_HASHES)) {
+      const targetHashes = completeBuild ? EXPECTED_AFTER_HASHES : EXPECTED_HASHES;
+      for (const [rel, want] of Object.entries(targetHashes)) {
         const got = fileSha256(path.join(rootDir, rel));
         if (got !== want) throw new Error(`Source hash mismatch for ${rel}: got ${got}, expected ${want}`);
       }
@@ -536,11 +546,13 @@ async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, ski
 
     result.phase = "compute_patches";
     const patched = {};
-    for (const rel of Object.keys(EXPECTED_HASHES)) {
-      const orig = fs.readFileSync(path.join(rootDir, rel), "utf8");
-      const next = applyPatchToFile(rel, orig);
-      if (next === orig) throw new Error(`Patch produced no change for ${rel}`);
-      patched[rel] = { beforeSha256: sha256(orig), afterSha256: sha256(next), content: next };
+    if (!completeBuild) {
+      for (const rel of Object.keys(EXPECTED_HASHES)) {
+        const orig = fs.readFileSync(path.join(rootDir, rel), "utf8");
+        const next = applyPatchToFile(rel, orig);
+        if (next === orig) throw new Error(`Patch produced no change for ${rel}`);
+        patched[rel] = { beforeSha256: sha256(orig), afterSha256: sha256(next), content: next };
+      }
     }
 
     result.phase = "prepare_private_stage";
@@ -561,9 +573,14 @@ async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, ski
       fs.copyFileSync(src, dst);
     }
 
-    for (const item of ["shared", "attached_assets", "package.json", "tsconfig.json", "vite.config.ts", "postcss.config.js", "tailwind.config.ts"]) {
+    for (const item of ["shared", "attached_assets"]) {
       const s = path.join(rootDir, item);
       if (fs.existsSync(s)) fs.symlinkSync(s, path.join(stageDir, item));
+    }
+    // Copy config files (NEVER symlink vite.config.ts, because import.meta.dirname would resolve to live root!)
+    for (const cfg of ["package.json", "tsconfig.json", "vite.config.ts", "postcss.config.js", "tailwind.config.ts"]) {
+      const s = path.join(rootDir, cfg);
+      if (fs.existsSync(s)) fs.copyFileSync(s, path.join(stageDir, cfg));
     }
     linkNodeModulesShallow(path.join(rootDir, "node_modules"), path.join(stageDir, "node_modules"));
     copyDir(path.join(rootDir, "client"), path.join(stageDir, "client"));
@@ -593,6 +610,9 @@ async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, ski
     }
     const newHtmlHash = fileSha256(newHtmlPath);
     result.newHtmlSha256 = newHtmlHash;
+    if (!skipPinCheck && newHtmlHash === EXPECTED_RUNTIME_HASHES["dist/public/index.html"]) {
+      throw new Error("Built index.html matches old live index.html — refusing no-op promotion");
+    }
 
     if (dryRun) {
       fs.rmSync(stageDir, { recursive: true, force: true });
@@ -625,6 +645,9 @@ async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, ski
       }
     }
     result.copiedAssets = copiedAssets;
+    if (!skipPinCheck && copiedAssets === 0) {
+      throw new Error("No new hashed assets copied — refusing promotion");
+    }
 
     try {
       for (const [rel, info] of Object.entries(patched)) {
@@ -684,9 +707,10 @@ if (require.main === module) {
   }
   const dryRun = args.includes("--dry-run");
   const skipPinCheck = args.includes("--skip-pin-check");
+  const completeBuild = args.includes("--complete-build");
   const rootIdx = args.indexOf("--root");
   const rootDir = rootIdx !== -1 && args[rootIdx + 1] ? args[rootIdx + 1] : "/var/www/indexus-crm";
-  runDeploy({ rootDir, dryRun, skipPinCheck }).then((res) => {
+  runDeploy({ rootDir, dryRun, skipPinCheck, completeBuild }).then((res) => {
     console.log("INDEXUS_STATUS_LIST_DESCRIPTIONS_DEPLOY", JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
   });
