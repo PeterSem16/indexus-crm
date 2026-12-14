@@ -607,12 +607,20 @@ async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, ski
     result.phase = "promote_assets_and_sources";
     const liveAssetsDir = path.join(rootDir, "dist", "public", "assets");
     fs.mkdirSync(liveAssetsDir, { recursive: true });
+    const liveHtmlStat = fs.statSync(path.join(rootDir, "dist", "public", "index.html"));
+    const preserveOwner = (targetPath, refStat) => {
+      if (typeof process.getuid === "function" && process.getuid() === 0) {
+        fs.chownSync(targetPath, refStat.uid, refStat.gid);
+      }
+    };
     let copiedAssets = 0;
     for (const file of fs.readdirSync(newAssetsDir)) {
       const src = path.join(newAssetsDir, file);
       const dst = path.join(liveAssetsDir, file);
       if (!fs.existsSync(dst)) {
         fs.copyFileSync(src, dst);
+        fs.chmodSync(dst, 0o664);
+        preserveOwner(dst, liveHtmlStat);
         copiedAssets++;
       }
     }
@@ -621,15 +629,19 @@ async function runDeploy({ rootDir = "/var/www/indexus-crm", dryRun = false, ski
     try {
       for (const [rel, info] of Object.entries(patched)) {
         const dst = path.join(rootDir, rel);
-        const mode = fs.statSync(dst).mode & 0o777;
+        const st = fs.statSync(dst);
+        const mode = st.mode & 0o777;
         const tmp = `${dst}.promote-${process.pid}`;
         fs.writeFileSync(tmp, info.content, { mode });
+        preserveOwner(tmp, st);
         fs.renameSync(tmp, dst);
       }
 
       const liveHtml = path.join(rootDir, "dist", "public", "index.html");
       const tmpHtml = `${liveHtml}.promote-${process.pid}`;
       fs.copyFileSync(newHtmlPath, tmpHtml);
+      fs.chmodSync(tmpHtml, liveHtmlStat.mode & 0o777);
+      preserveOwner(tmpHtml, liveHtmlStat);
       fs.renameSync(tmpHtml, liveHtml);
 
       result.phase = "verify_post_deploy";
